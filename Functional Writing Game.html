@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Super EFL Bros: Correspondence Quest</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --mario-red: #e74c3c;
+            --mario-blue: #3498db;
+            --mario-yellow: #f1c40f;
+            --mario-green: #2ecc71;
+            --brick-color: #8e44ad;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body, html {
+            margin: 0; padding: 0; height: 100%;
+            font-family: 'Press Start 2P', cursive;
+            background-color: #5c94fc; /* Mario Sky Blue */
+            color: white; overflow: hidden;
+        }
+
+        /* Screens */
+        .screen {
+            display: none; height: 100vh; width: 100vw;
+            flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; position: absolute; top: 0; left: 0;
+        }
+        .active { display: flex; }
+
+        /* UI Elements */
+        .btn {
+            background: var(--mario-yellow);
+            border: 4px solid #000;
+            padding: 15px 25px;
+            cursor: pointer;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 12px;
+            box-shadow: 4px 4px 0px #000;
+            margin: 10px;
+        }
+        .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0px #000; }
+
+        /* Name Entry */
+        .keyboard {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;
+            background: rgba(0,0,0,0.5); padding: 10px; border-radius: 10px;
+        }
+        .key {
+            background: white; color: black; padding: 10px; 
+            font-size: 10px; cursor: pointer; border: 2px solid #000;
+        }
+
+        /* Split Screen Game */
+        .game-container { display: flex; width: 100%; height: 100%; }
+        .side {
+            flex: 1; display: flex; flex-direction: column; 
+            justify-content: flex-end; padding-bottom: 80px; position: relative;
+        }
+        #p1-side { border-right: 4px dashed white; background: rgba(231, 76, 60, 0.2); }
+        #p2-side { background: rgba(52, 152, 219, 0.2); }
+
+        .avatar { font-size: 50px; margin-bottom: 10px; }
+        .score-val { font-size: 20px; margin-top: 10px; }
+
+        /* Center Content */
+        .hub {
+            position: absolute; top: 20%; left: 50%; transform: translate(-50%, -50%);
+            width: 80%; background: white; border: 5px solid #000; color: #000;
+            padding: 20px; z-index: 10;
+        }
+
+        .option-btn {
+            width: 90%; margin: 5px auto; padding: 20px; font-size: 10px;
+            color: white; border: 4px solid #000; font-family: 'Press Start 2P';
+        }
+        .opt-left { background: var(--mario-red); }
+        .opt-right { background: var(--mario-green); }
+
+        /* Bottom Controls */
+        .bottom-nav {
+            position: absolute; bottom: 0; width: 100%; height: 60px;
+            background: #8e44ad; display: flex; justify-content: center; align-items: center;
+        }
+
+        /* Animations */
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-20px); } }
+        .winner-animate { animation: bounce 0.5s infinite; }
+
+        #confetti-canvas { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 100; }
+    </style>
+</head>
+<body>
+
+    <canvas id="confetti-canvas"></canvas>
+
+    <div id="setup-screen" class="screen active">
+        <h1 style="font-size: 24px; text-shadow: 4px 4px #000;">SUPER EFL BROS</h1>
+        <div style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;">
+            <div id="p1-entry">
+                <p>PLAYER 1<br>(Teacher/Boss 👔)</p>
+                <input type="text" id="p1-name" readonly style="width: 150px; text-align: center; margin-bottom: 5px;">
+                <div class="keyboard" onclick="typeIn('p1', event)"></div>
+            </div>
+            <div id="p2-entry">
+                <p>PLAYER 2<br>(Family/Friend 🍕)</p>
+                <input type="text" id="p2-name" readonly style="width: 150px; text-align: center; margin-bottom: 5px;">
+                <div class="keyboard" onclick="typeIn('p2', event)"></div>
+            </div>
+        </div>
+        <button class="btn" onclick="startSequence()">START QUEST</button>
+    </div>
+
+    <div id="info-screen" class="screen">
+        <h2 id="info-level-title" style="color: var(--mario-yellow)">LEVEL 1</h2>
+        <div id="info-desc" style="background: white; color: black; padding: 20px; border: 4px solid #000; max-width: 80%;"></div>
+        <button class="btn" onclick="playCurrentLevel()">GO!</button>
+    </div>
+
+    <div id="game-screen" class="screen">
+        <div class="hub">
+            <div id="round-dots"></div>
+            <h2 id="game-prompt">Loading...</h2>
+        </div>
+        
+        <div class="game-container">
+            <div id="p1-side" class="side">
+                <div class="avatar">👔</div>
+                <div id="p1-label">P1</div>
+                <div class="score-val">PTS: <span id="p1-pts">0</span></div>
+                <button class="option-btn opt-left" onclick="submitAns('p1', 'left')">OFFICE (A)</button>
+                <button class="option-btn opt-right" onclick="submitAns('p1', 'right')">PARK (S)</button>
+            </div>
+            <div id="p2-side" class="side">
+                <div class="avatar">🍕</div>
+                <div id="p2-label">P2</div>
+                <div class="score-val">PTS: <span id="p2-pts">0</span></div>
+                <button class="option-btn opt-left" onclick="submitAns('p2', 'left')">OFFICE (K)</button>
+                <button class="option-btn opt-right" onclick="submitAns('p2', 'right')">PARK (L)</button>
+            </div>
+        </div>
+
+        <div class="bottom-nav">
+            <button class="btn" onclick="location.reload()" style="font-size: 8px;">HOME</button>
+            <button class="btn" onclick="resetGame()" style="font-size: 8px;">RESTART</button>
+        </div>
+    </div>
+
+    <div id="winner-screen" class="screen">
+        <h1 style="color: var(--mario-yellow); font-size: 30px;">CHAMPION!</h1>
+        <div id="winner-name" class="winner-animate" style="font-size: 40px; margin: 20px;"></div>
+        <div id="final-stats"></div>
+        <button class="btn" onclick="location.reload()" style="background: var(--mario-red); color: white;">EXIT GAME</button>
+    </div>
+
+    <script>
+        // --- DATA ---
+        const levels = [
+            {
+                title: "Level 1: The Dash",
+                desc: "Quick! Categorize the phrase. Is it Formal (OFFICE) or Informal (PARK)?",
+                leftLabel: "OFFICE", rightLabel: "PARK",
+                data: [
+                    { q: "Best regards,", a: "left" },
+                    { q: "Yo! Sup?", a: "right" },
+                    { q: "Dear Mr. Smith,", a: "left" },
+                    { q: "See ya!", a: "right" },
+                    { q: "I request your help.", a: "left" }
+                ]
+            },
+            {
+                title: "Level 2: Mystery Inbox",
+                desc: "Identify the sender. Is it a Teacher/Boss or a Friend?",
+                leftLabel: "BOSS", rightLabel: "FRIEND",
+                data: [
+                    { q: "Want to play FIFA? - Ben", a: "right" },
+                    { q: "The meeting is at 9 AM.", a: "left" },
+                    { q: "Pizza tonight? 🍕", a: "right" },
+                    { q: "Attached is the homework.", a: "left" },
+                    { q: "Don't forget the party!", a: "right" }
+                ]
+            },
+            {
+                title: "Level 3: Human Email",
+                desc: "Identify where this part belongs: The Start (Head) or End (Feet)?",
+                leftLabel: "HEAD", rightLabel: "FEET",
+                data: [
+                    { q: "Subject: My Vacation", a: "left" },
+                    { q: "Sincerely, John", a: "right" },
+                    { q: "Hi everyone,", a: "left" },
+                    { q: "Bye for now!", a: "right" },
+                    { q: "Dear Principal,", a: "left" }
+                ]
+            },
+            {
+                title: "Level 4: Emoji Relay",
+                desc: "Choose the best informal message for the scenario!",
+                leftLabel: "FORMAL", rightLabel: "INFORMAL",
+                data: [
+                    { q: "🎂 Birthday?", a: "right" },
+                    { q: "📅 Meeting?", a: "left" },
+                    { q: "⚽ Play?", a: "right" },
+                    { q: "📝 Report?", a: "left" },
+                    { q: "🛍️ Mall?", a: "right" }
+                ]
+            }
+        ];
+
+        // --- STATE ---
+        let currentLvl = 0;
+        let currentRound = 0;
+        let scores = { p1: 0, p2: 0 };
+        let canAnswer = false;
+        let audioCtx = null;
+
+        // --- CORE LOGIC ---
+        function typeIn(p, e) {
+            if (!e.target.classList.contains('key')) return;
+            const input = document.getElementById(p + '-name');
+            const char = e.target.innerText;
+            if (char === 'DEL') input.value = input.value.slice(0,-1);
+            else if (input.value.length < 8) input.value += char;
+            playTone(440, 0.05);
+        }
+
+        function startSequence() {
+            document.getElementById('setup-screen').classList.remove('active');
+            showInfo();
+        }
+
+        function showInfo() {
+            const lvl = levels[currentLvl];
+            document.getElementById('info-level-title').innerText = `LEVEL ${currentLvl + 1}`;
+            document.getElementById('info-desc').innerHTML = `<strong>${lvl.title}</strong><p>${lvl.desc}</p>`;
+            document.getElementById('info-screen').classList.add('active');
+            document.getElementById('game-screen').classList.remove('active');
+        }
+
+        function playCurrentLevel() {
+            document.getElementById('info-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            
+            document.getElementById('p1-label').innerText = document.getElementById('p1-name').value || "BOSS";
+            document.getElementById('p2-label').innerText = document.getElementById('p2-name').value || "FRIEND";
+            
+            currentRound = 0;
+            loadRound();
+        }
+
+        function loadRound() {
+            canAnswer = true;
+            const lvl = levels[currentLvl];
+            const round = lvl.data[currentRound];
+            document.getElementById('game-prompt').innerText = round.q;
+            
+            const p1Btns = document.getElementById('p1-side').querySelectorAll('.option-btn');
+            const p2Btns = document.getElementById('p2-side').querySelectorAll('.option-btn');
+            
+            [p1Btns, p2Btns].forEach(btns => {
+                btns[0].innerText = lvl.leftLabel;
+                btns[1].innerText = lvl.rightLabel;
+            });
+        }
+
+        function submitAns(player, side) {
+            if (!canAnswer) return;
+            const correctSide = levels[currentLvl].data[currentRound].a;
+            
+            if (side === correctSide) {
+                canAnswer = false;
+                scores[player] += 100;
+                playTone(660, 0.1); // Correct sound
+                document.getElementById(player + '-pts').innerText = scores[player];
+                
+                setTimeout(() => {
+                    currentRound++;
+                    if (currentRound < 5) loadRound();
+                    else nextLevel();
+                }, 500);
+            } else {
+                scores[player] = Math.max(0, scores[player] - 20);
+                document.getElementById(player + '-pts').innerText = scores[player];
+                playTone(150, 0.2); // Wrong sound
+            }
+        }
+
+        function nextLevel() {
+            currentLvl++;
+            if (currentLvl < levels.length) {
+                showInfo();
+            } else {
+                showWinner();
+            }
+        }
+
+        function showWinner() {
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('winner-screen').classList.add('active');
+            
+            const p1N = document.getElementById('p1-label').innerText;
+            const p2N = document.getElementById('p2-label').innerText;
+            const winName = scores.p1 > scores.p2 ? p1N : (scores.p2 > scores.p1 ? p2N : "BOTH!");
+            
+            document.getElementById('winner-name').innerText = winName;
+            document.getElementById('final-stats').innerText = `${p1N}: ${scores.p1} | ${p2N}: ${scores.p2}`;
+            startConfetti();
+        }
+
+        function resetGame() {
+            currentLvl = 0; currentRound = 0;
+            scores = { p1: 0, p2: 0 };
+            document.getElementById('p1-pts').innerText = "0";
+            document.getElementById('p2-pts').innerText = "0";
+            showInfo();
+        }
+
+        // --- 8-BIT AUDIO SYNTH ---
+        function playTone(freq, dur) {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + dur);
+        }
+
+        // --- KEYBOARD LISTENER ---
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'a' || e.key === 'A') submitAns('p1', 'left');
+            if (e.key === 's' || e.key === 'S') submitAns('p1', 'right');
+            if (e.key === 'k' || e.key === 'K') submitAns('p2', 'left');
+            if (e.key === 'l' || e.key === 'L') submitAns('p2', 'right');
+        });
+
+        // --- UI GEN ---
+        function init() {
+            const alph = "ABCDEFGHIJKLMNOPQRSTUVWXYZDEL".split("");
+            document.querySelectorAll('.keyboard').forEach(kb => {
+                alph.forEach(l => {
+                    const k = document.createElement('div');
+                    k.className = 'key'; k.innerText = l;
+                    kb.appendChild(k);
+                });
+            });
+        }
+
+        // --- CONFETTI ---
+        function startConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            let particles = [];
+            for(let i=0; i<100; i++) {
+                particles.push({
+                    x: Math.random()*canvas.width, y: Math.random()*canvas.height,
+                    c: `hsl(${Math.random()*360}, 100%, 50%)`,
+                    s: Math.random()*5+2, v: Math.random()*3+2
+                });
+            }
+            function draw() {
+                ctx.clearRect(0,0,canvas.width, canvas.height);
+                particles.forEach(p => {
+                    ctx.fillStyle = p.c;
+                    ctx.fillRect(p.x, p.y, p.s, p.s);
+                    p.y += p.v; if(p.y > canvas.height) p.y = -10;
+                });
+                requestAnimationFrame(draw);
+            }
+            draw();
+        }
+
+        init();
+    </script>
+</body>
+</html>
